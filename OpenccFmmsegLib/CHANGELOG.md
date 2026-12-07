@@ -6,7 +6,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [1.5.1] - 2026-11-08
+## \[1.5.2] - Unreleased
+
+### Change
+
+- Update opencc-fmmseg native to v0.13.3.1
+
+---
+
+## \[1.5.1] - 2026-11-08
 
 ### Added
 
@@ -23,7 +31,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [1.5.0] - 2026-11-01
+## \[1.5.0] - 2026-11-01
 
 ### Added
 
@@ -69,7 +77,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [1.4.0] - 2026-08-01
+## \[1.4.0] - 2026-08-01
 
 ### Changed
 
@@ -95,7 +103,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [1.3.1] — 2026-04-22
+## \[1.3.1] — 2026-04-22
 
 ### ✨ Added
 
@@ -136,7 +144,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [1.3.0] — 2026-03-24
+## \[1.3.0] — 2026-03-24
 
 ### ✨ Added
 
@@ -155,7 +163,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [1.2.1] - 2025-10-28
+## \[1.2.1] - 2025-10-28
 
 ### Added
 
@@ -163,13 +171,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [1.2.0] - 2025-10-22
+## \[1.2.0] - 2025-10-22
 
 ### Changed
 
 - Update `opencc-fmmseg` C API to v0.8.3
 
-## [1.1.0] - 2025-10-07
+## \[1.1.0] - 2025-10-07
 
 ### Changed
 
@@ -177,7 +185,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [1.0.0] – 2025-08-27
+## \[1.0.0] – 2025-08-27
 
 ### Added
 
