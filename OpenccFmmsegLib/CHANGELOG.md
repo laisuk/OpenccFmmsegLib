@@ -6,11 +6,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
-## \[1.5.2] - Unreleased
+## \[1.6.0] - Unreleased
 
-### Change
+### Changed
 
-- Update opencc-fmmseg native to v0.13.3.1
+- Route `Convert` and `ConvertCfg` through the length-aware UTF-8 API. Both now preserve embedded NULs
+  and convert the text on both sides. Native validation errors still return diagnostic text.
+- Convert once in `ConvertCfgToUtf8Z`. The array now preserves embedded NUL bytes and includes a final
+  NUL terminator. `TryConvertCfgToUtf8` retains its caller-owned capacity and NUL-inclusive size semantics.
+- Bundle opencc-fmmseg-capi v0.13.3.1 on all five supported RIDs. Manual deployments must update the
+  managed assembly and native library together.
 
 ---
 

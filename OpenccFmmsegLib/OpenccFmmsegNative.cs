@@ -58,6 +58,28 @@ namespace OpenccFmmsegLib
 
         // Layout follows opencc_fmmseg_capi.h; size_t is pointer-sized on every RID.
         [StructLayout(LayoutKind.Sequential)]
+        internal struct Utf8Buffer
+        {
+            internal IntPtr Data;
+            internal UIntPtr Length;
+            internal UIntPtr Capacity;
+        }
+
+        /// <summary>
+        /// Converts an exact byte range once. Success returns Rust-owned UTF-8 bytes;
+        /// failure sets the thread-local error and returns an empty descriptor.
+        /// </summary>
+        [DllImport(DllPath, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        [return: MarshalAs(UnmanagedType.I1)]
+        internal static extern bool opencc_convert_cfg_utf8(
+            IntPtr instance, byte[] input, UIntPtr inputLength, uint config,
+            [MarshalAs(UnmanagedType.I1)] bool punctuation, out Utf8Buffer output);
+
+        /// <summary>Frees the original descriptor and clears it without changing the last error.</summary>
+        [DllImport(DllPath, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern void opencc_utf8_buffer_free(ref Utf8Buffer buffer);
+
+        [StructLayout(LayoutKind.Sequential)]
         internal struct CustomPair
         {
             internal IntPtr Source;

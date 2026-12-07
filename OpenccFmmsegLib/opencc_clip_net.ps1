@@ -7,6 +7,8 @@ param (
     $Punct = ""
 )
 
+$ErrorActionPreference = 'Stop'
+
 # Detect current RID
 if ($IsWindows)
 {
@@ -33,11 +35,11 @@ else
     throw "Unsupported OS for native runtime detection"
 }
 
-# Build native path
-$nativePath = Join-Path $PSScriptRoot "bin\Release\netstandard2.0\runtimes\$rid\native"
+# Use the same native asset as the NuGet package.
+$nativePath = Join-Path $PSScriptRoot "runtimes/$rid/native"
 
 # Prepend to PATH so the .dll/.so/.dylib is found
-$env:PATH = "$nativePath;$env:PATH"
+$env:PATH = "$nativePath$([IO.Path]::PathSeparator)$env:PATH"
 
 # Load managed assembly
 Add-Type -Path (Join-Path $PSScriptRoot "bin\Release\netstandard2.0\OpenccFmmsegLib.dll")
@@ -52,7 +54,7 @@ $Reset = "`e[0m"
 # Punctuation flag (simplified to a single line)
 $Punctuation = ($Punct.ToLower() -eq "punct")
 
-Write-Host "Opencc-Clip-Fmmseg version 1.5.1 Copyright (c) 2026 Laisuk Lai"
+Write-Host "Opencc-Clip-Fmmseg version 1.6.0 Copyright (c) 2026 Laisuk Lai"
 
 # Handle help configuration
 if ($Config -eq "help")

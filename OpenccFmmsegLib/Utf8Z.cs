@@ -96,7 +96,7 @@ namespace OpenccFmmsegLib
         /// Pointer to a UTF-8 encoded byte sequence.
         /// </param>
         /// <param name="length">
-        /// The number of bytes to decode, excluding any trailing NUL byte.
+        /// The exact number of bytes to decode, including any embedded NUL bytes.
         /// </param>
         /// <returns>
         /// The decoded managed string. If <paramref name="ptr"/> is <see cref="IntPtr.Zero"/>
@@ -128,7 +128,7 @@ namespace OpenccFmmsegLib
         /// </para>
         /// </remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static unsafe string ToStringZ(IntPtr ptr, int length)
+        public static unsafe string ToString(IntPtr ptr, int length)
         {
             if (ptr == IntPtr.Zero || length <= 0)
                 return string.Empty;

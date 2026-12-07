@@ -36,7 +36,10 @@ This README describes the public API for **v1.5.0**, bundled with native `opencc
 
 The phrase-aware Hong Kong configurations `s2hkp`, `hk2sp`, `t2hkp`, and
 `hk2tp` require native `opencc-fmmseg-capi` v0.11.5 or later.
-All bundled native runtimes use `opencc-fmmseg-capi` v0.13.1.
+All bundled native runtimes use `opencc-fmmseg-capi` v0.13.3.1. When deploying manually,
+update the managed assembly and native library together. Starting in 1.6.0, conversion requires
+`opencc_convert_cfg_utf8` and `opencc_utf8_buffer_free`. The native ABI number alone does not
+identify these additive exports.
 
 The Small Seal Script configurations require native v0.13.0 or later and support both typed and
 case-insensitive string APIs: `OpenccConfig.S2SEAL` (21), `T2SEAL` (22), `SEAL2S` (23), and `SEAL2T` (24).
@@ -259,8 +262,8 @@ remain unchanged; none of these operations runs automatically during conversion.
 ## Error Handling
 
 * Constructors, normalization, DeTofu, and `ConvertCfgToUtf8Z` throw `InvalidOperationException` on native failure.
-* `Convert` and `ConvertCfg` preserve the native string-returning contract: native errors can be returned as
-  text, and a null native output pointer becomes an empty string. They do not uniformly throw on native errors.
+* `Convert` and `ConvertCfg` return native failure diagnostics as text. Read `LastError()` on the same
+  thread to distinguish a diagnostic from converted text.
 * `TryConvertCfgToUtf8` returns `false` for insufficient capacity or native failure; see its buffer contract below.
 * Missing, incompatible, or older custom native libraries can cause `DllNotFoundException`,
   `BadImageFormatException`, or `EntryPointNotFoundException`.
@@ -285,9 +288,14 @@ Both `ConvertCfg` overloads delegate ID validation to native code, including und
 Names are case-insensitive but do not accept whitespace, paths, `.json` suffixes, or numeric strings.
 The enum default value, zero, is not a valid configuration; use `OpenccConfigExtensions.DefaultConfig()`.
 
-`Convert`, `ConvertCfg`, and `ZhoCheck` pass NUL-terminated input: embedded NUL characters truncate
-native input. Normalization and DeTofu reject embedded NUL. The explicit-length UTF-8 APIs pass the full
-input length; output can contain embedded NUL bytes, so use byte counts when decoding it.
+Starting in 1.6.0, `Convert` and `ConvertCfg` preserve embedded NUL characters and convert the text
+on both sides. For example, S2T converts `"汉\0字"` to `"漢\0字"`. Earlier versions converted only the
+prefix before the first NUL. `ConvertCfgToUtf8Z` now preserves those bytes too, then appends a final
+NUL. Use the array length to locate the terminator. Earlier versions rejected output containing NUL bytes.
+
+`TryConvertCfgToUtf8` and its obsolete caller-buffer alias still reject output containing NUL bytes.
+The obsolete string API `ConvertCfgMemLen` uses the same caller-buffer path. `ZhoCheck` stops at the
+first NUL. Normalization and DeTofu reject embedded NUL characters.
 Ordinary text APIs use .NET UTF-8 replacement fallback for invalid UTF-16; custom dictionary entries
 are validated strictly instead.
 
@@ -332,7 +340,8 @@ are validated strictly instead.
 
 * `byte[] ConvertCfgToUtf8Z(string input, int configId, bool punctuation = false)`
   Returns a newly allocated UTF-8 byte array including a trailing NUL terminator for interop scenarios.
-  Uses the explicit-length native size-query and output passes; null or empty input returns a single NUL byte.
+  Encodes once, converts once, and copies the exact output bytes before appending the terminator.
+  Null or empty input returns a single NUL byte.
 
 *
 

@@ -15,17 +15,15 @@
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <IncludeSymbols>true</IncludeSymbols>
         <SymbolPackageFormat>snupkg</SymbolPackageFormat>
-        <AssemblyVersion>1.5.1.0</AssemblyVersion>
-        <FileVersion>1.5.1.0</FileVersion>
-        <Version>1.5.1</Version>
-        <PackageReleaseNotes>v1.5.1
+        <AssemblyVersion>1.6.0.0</AssemblyVersion>
+        <FileVersion>1.6.0.0</FileVersion>
+        <Version>1.6.0</Version>
+        <PackageReleaseNotes>v1.6.0
 
-            - Added NormalizeUnicodeCompat() for curated Unicode compatibility and variant mappings without applying the CJK Compatibility Ideograph table.
-            - Requires native opencc_normalize_unicode_compat (v0.13.1.0 or later), available in all bundled runtimes.
-            - Added regression coverage distinguishing all three normalizers and checking input validation, disposal, Unicode preservation, repeated calls, and native error handling.
-            - Refined public and native XML documentation, README examples, and normalization/version guidance.
-            - Preserved opt-in normalization and existing conversion behavior.
-            - Updated C API native.
+            - Convert and ConvertCfg use length-aware UTF-8 and preserve embedded NUL characters.
+            - ConvertCfgToUtf8Z converts once and preserves embedded NUL bytes before its final terminator.
+            - TryConvertCfgToUtf8 retains its caller-owned buffer and NUL-inclusive requiredBytes contract.
+            - Includes opencc-fmmseg-capi v0.13.3.1 for all five supported runtimes. Update manually deployed native libraries with the managed assembly.
         </PackageReleaseNotes>
 
         <PackageIcon>icon.png</PackageIcon>

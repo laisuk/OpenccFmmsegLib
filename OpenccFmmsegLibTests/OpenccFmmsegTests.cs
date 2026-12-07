@@ -105,6 +105,22 @@ public sealed class OpenccFmmsegTests
     }
 
     [TestMethod]
+    [DataRow(0, "Invalid config: 0")]
+    [DataRow(-1, "Invalid config: 4294967295")]
+    [DataRow(9999, "Invalid config: 9999")]
+    public void ConvertCfg_InvalidIdRetainsExactDiagnosticAndRecovers(int config, string expected)
+    {
+        using var converter = new OpenccFmmseg();
+        Assert.AreEqual(expected, converter.ConvertCfg("汉字", config));
+        Assert.AreEqual(expected, converter.ConvertCfg("汉字", (OpenccConfig)config));
+        Assert.AreEqual(expected, OpenccFmmseg.LastError());
+        Assert.AreEqual(string.Empty, converter.ConvertCfg(string.Empty, config));
+        Assert.AreEqual(expected, OpenccFmmseg.LastError());
+        Assert.AreEqual("漢字", converter.ConvertCfg("汉字", OpenccConfig.S2T));
+        Assert.AreEqual("No error", OpenccFmmseg.LastError());
+    }
+
+    [TestMethod]
     public void ConvertCfg_NullOrEmptyInput_ReturnsEmptyString()
     {
         // Matches existing Convert() early return behavior

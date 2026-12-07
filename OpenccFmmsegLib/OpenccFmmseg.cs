@@ -4,6 +4,7 @@ using System.Text;
 using System.Buffers;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace OpenccFmmsegLib
 {
@@ -17,31 +18,13 @@ namespace OpenccFmmsegLib
     /// Native loading failures can throw DllNotFoundException, BadImageFormatException, or
     /// EntryPointNotFoundException when the runtime is missing, incompatible, or too old.
     /// Text is encoded with the .NET UTF-8 replacement fallback; custom dictionary entries instead require valid UTF-16.
-    /// Convert, ConvertCfg, and ZhoCheck use NUL-terminated native input: an embedded NUL truncates input.
-    /// The explicit-length UTF-8 APIs preserve input length; their output may contain embedded NUL bytes.
+    /// Convert, ConvertCfg, and ConvertCfgToUtf8Z preserve embedded NUL characters and convert text on both sides.
+    /// ZhoCheck still stops at the first NUL. TryConvertCfgToUtf8 rejects output containing embedded NUL bytes.
     /// </remarks>
     public sealed class OpenccFmmseg : IDisposable
     {
-        // Pre-encoded config bytes for common configurations
-        private static readonly Dictionary<string, byte[]> EncodedConfigCache =
-            new Dictionary<string, byte[]>(capacity: 24, comparer: StringComparer.Ordinal);
-
         private IntPtr _openccInstance;
         private bool _disposed;
-
-        // Static constructor to pre-encode canonical config strings for efficient native interop.
-        // Single-owner: the set of configs comes from OpenccConfig enum.
-        static OpenccFmmseg()
-        {
-            foreach (OpenccConfig cfg in Enum.GetValues(typeof(OpenccConfig)))
-            {
-                var canonical = cfg.ToCanonicalName(); // always lowercase canonical
-                if (EncodedConfigCache.ContainsKey(canonical))
-                    continue; // Defensive: should never happen unless enum has duplicates
-
-                EncodedConfigCache[canonical] = Utf8Z.FromString(canonical);
-            }
-        }
 
         /// <summary>
         /// Creates a converter using the built-in dictionaries.
@@ -61,7 +44,7 @@ namespace OpenccFmmsegLib
         /// </param>
         /// <remarks>
         /// Requires native <c>opencc_new_custom</c> (v0.11.5 or later); Seal slots require v0.13.0 or later.
-        /// All bundled native runtimes are v0.13.1 and support all 25 dictionary slots.
+        /// All bundled native runtimes are v0.13.3.1 and support all 25 dictionary slots.
         /// The native constructor copies all mappings before returning. Later changes to caller collections
         /// do not affect this instance. All existing conversion APIs use the resulting dictionaries.
         /// </remarks>
@@ -317,8 +300,8 @@ namespace OpenccFmmsegLib
         /// and throws for unsupported names on nonempty input. Null or empty input returns before configuration validation.
         /// </para>
         /// <para>
-        /// Native failures follow the native string-returning contract: the result can contain error text,
-        /// or be empty for a null native output pointer. Read <see cref="LastError"/> immediately on the same thread
+        /// Embedded NUL characters are preserved, and text after them is converted.
+        /// Native failures return the native error text. Read <see cref="LastError"/> immediately on the same thread
         /// when diagnosing a native failure.
         /// </para>
         /// <para>
@@ -341,8 +324,7 @@ namespace OpenccFmmsegLib
 
             if (string.IsNullOrEmpty(input))
                 return string.Empty;
-            var canonical = OpenccConfigExtensions.Parse(config).ToCanonicalName();
-            return ConvertInternal(input, canonical, punctuation);
+            return ConvertCfgInternal(input, (int)OpenccConfigExtensions.Parse(config), punctuation);
         }
 
         /// <summary>
@@ -368,7 +350,7 @@ namespace OpenccFmmsegLib
         /// </para>
         /// <para>
         /// Undefined enum values throw on nonempty input; null or empty input returns before validation.
-        /// Native failures follow the same string-returning contract as <see cref="Convert(string,string,bool)"/>.
+        /// Embedded NUL characters are preserved. Native failures follow the same string-returning contract as <see cref="Convert(string,string,bool)"/>.
         /// </para>
         /// </remarks>
         /// <exception cref="ObjectDisposedException">
@@ -382,101 +364,8 @@ namespace OpenccFmmsegLib
             if (string.IsNullOrEmpty(input))
                 return string.Empty;
 
-            // Canonicalize once and forward to the core executor.
-            var canonical = configId.ToCanonicalName();
-            return ConvertInternal(input, canonical, punctuation);
-        }
-
-        /// <summary>
-        /// Core native-backed conversion routine using a canonical OpenCC configuration.
-        /// </summary>
-        /// <param name="input">
-        /// The UTF-16 .NET input string to convert.
-        /// This value must be non-null and non-empty.
-        /// </param>
-        /// <param name="canonicalConfig">
-        /// A canonical OpenCC configuration name in lowercase form
-        /// (for example, <c>"s2t"</c>, <c>"s2twp"</c>).
-        /// <para>
-        /// This value <b>must</b> already be validated and canonicalized by the caller.
-        /// No further validation is performed at this level.
-        /// </para>
-        /// </param>
-        /// <param name="punctuation">
-        /// <c>true</c> to convert punctuation as well; otherwise <c>false</c>.
-        /// </param>
-        /// <returns>
-        /// The converted string returned by the native OpenCC library.
-        /// </returns>
-        /// <remarks>
-        /// <para>
-        /// This method is an internal execution primitive and is not intended to be called
-        /// directly by library consumers.
-        /// </para>
-        /// <para>
-        /// Configuration validation and fallback logic are handled at higher layers
-        /// (for example, in <see cref="Convert(string,OpenccConfig,bool)"/> or
-        /// <see cref="Convert(string,string,bool)"/>).
-        /// </para>
-        /// <para>
-        /// Memory management:
-        /// <list type="bullet">
-        /// <item>
-        /// Input text is encoded to UTF-8 into a rented buffer and passed to the native API.
-        /// </item>
-        /// <item>
-        /// The native output string is always released via
-        /// <c>opencc_string_free</c> after decoding.
-        /// </item>
-        /// </list>
-        /// </para>
-        /// <para>
-        /// If the canonical configuration is missing from the internal cache, an
-        /// <see cref="InvalidOperationException"/> is thrown, indicating an internal
-        /// consistency error.
-        /// </para>
-        /// </remarks>
-        /// <exception cref="InvalidOperationException">
-        /// Thrown if <paramref name="canonicalConfig"/> is not found in the internal
-        /// configuration cache. This indicates an internal programming error.
-        /// </exception>
-        private string ConvertInternal(string input, string canonicalConfig, bool punctuation)
-        {
-            byte[] inputBuffer = null;
-
-            try
-            {
-                // Rent + encode + '\0'
-                Utf8Z.Rent(input, out inputBuffer, out _);
-
-                // 🔹 encoded config MUST exist (canonical guaranteed)
-                if (!EncodedConfigCache.TryGetValue(canonicalConfig, out var configBytes))
-                {
-                    // This should never happen unless internal tables are corrupted
-                    throw new InvalidOperationException(
-                        $"Internal error: canonical OpenCC config '{canonicalConfig}' not found.");
-                }
-
-                var output = OpenccFmmsegNative.opencc_convert(
-                    _openccInstance,
-                    inputBuffer,
-                    configBytes,
-                    punctuation);
-
-                try
-                {
-                    return Utf8Z.ToStringZ(output);
-                }
-                finally
-                {
-                    if (output != IntPtr.Zero)
-                        OpenccFmmsegNative.opencc_string_free(output);
-                }
-            }
-            finally
-            {
-                Utf8Z.Return(inputBuffer);
-            }
+            configId.ToCanonicalName(); // Preserve managed validation for this overload.
+            return ConvertCfgInternal(input, (int)configId, punctuation);
         }
 
         /// <summary>
@@ -506,19 +395,12 @@ namespace OpenccFmmsegLib
         /// <b>Configuration validation (gating)</b><br/>
         /// The managed layer intentionally does not validate <paramref name="configNum"/>.
         /// Validation is performed by the native layer to ensure consistent behavior across languages.
-        /// If <paramref name="configNum"/> is invalid, the native side returns an allocated UTF-8
-        /// error message string such as <c>"Invalid config: &lt;value&gt;"</c> and also stores it as
-        /// the last error.
+        /// Invalid configurations return the native diagnostic (for example, <c>"Invalid config: 999"</c>)
+        /// and leave it available through <see cref="LastError"/>.
         /// </para>
         /// <para>
-        /// <b>Memory ownership</b><br/>
-        /// The returned native string is always released via <c>opencc_string_free</c> after decoding.
-        /// </para>
-        /// <para>
-        /// <b>Return value notes</b><br/>
-        /// This method returns an empty string when <paramref name="input"/> is null/empty,
-        /// or if the native call returns <see cref="IntPtr.Zero"/> (for example, due to OOM).
-        /// In the invalid-config case, the returned string contains the native error message.
+        /// Embedded NUL characters are preserved. Null or empty input returns an empty string
+        /// before native validation.
         /// </para>
         /// </remarks>
         /// <exception cref="ObjectDisposedException">
@@ -557,7 +439,7 @@ namespace OpenccFmmsegLib
         /// Internally, this forwards to the native numeric-config API.
         /// Undefined enum values are passed to native validation and can return error text rather than throw.
         /// Read <see cref="LastError"/> immediately on the same thread after a native failure.
-        /// A null native output pointer becomes an empty string. Null or empty input bypasses native validation.
+        /// Embedded NUL characters are preserved. Null or empty input bypasses native validation.
         /// </para>
         /// </remarks>
         /// <exception cref="ObjectDisposedException">
@@ -569,66 +451,34 @@ namespace OpenccFmmsegLib
             return string.IsNullOrEmpty(input) ? string.Empty : ConvertCfgInternal(input, (int)configId, punctuation);
         }
 
-        /// <summary>
-        /// Core native-backed conversion routine using a numeric OpenCC config ID
-        /// (<c>opencc_config_t</c>).
-        /// </summary>
-        /// <param name="input">
-        /// The UTF-16 .NET input string to convert. Must be non-null and non-empty.
-        /// </param>
-        /// <param name="configNum">
-        /// Numeric OpenCC configuration ID (<c>opencc_config_t</c>).
-        /// Validation is performed by the native layer.
-        /// </param>
-        /// <param name="punctuation">
-        /// <c>true</c> to convert punctuation; otherwise <c>false</c>.
-        /// </param>
-        /// <returns>
-        /// The decoded native result string. In the invalid-config case, this will be the
-        /// native error string (for example, <c>"Invalid config: &lt;value&gt;"</c>).
-        /// </returns>
-        /// <remarks>
-        /// <para>
-        /// This method is an internal execution primitive intended for advanced overloads.
-        /// It does not validate <paramref name="configNum"/> and relies on native gating to
-        /// ensure cross-language consistency.
-        /// </para>
-        /// <para>
-        /// The native output pointer is always freed via <c>opencc_string_free</c>.
-        /// </para>
-        /// </remarks>
-        /// <exception cref="ObjectDisposedException">
-        /// Thrown if this instance has been disposed.
-        /// </exception>
         private string ConvertCfgInternal(string input, int configNum, bool punctuation)
         {
-            ThrowIfDisposed();
-
-            byte[] inputBuffer = null;
+            var success = ConvertUtf8(input, configNum, punctuation, out var output);
             try
             {
-                // Rent + encode + '\0'
-                Utf8Z.Rent(input, out inputBuffer, out _);
-
-                var output = OpenccFmmsegNative.opencc_convert_cfg(
-                    _openccInstance,
-                    inputBuffer,
-                    configNum,
-                    punctuation);
-
-                try
-                {
-                    return Utf8Z.ToStringZ(output);
-                }
-                finally
-                {
-                    if (output != IntPtr.Zero)
-                        OpenccFmmsegNative.opencc_string_free(output);
-                }
+                return success
+                    ? Utf8Z.ToString(output.Data, ToInt32Checked(output.Length))
+                    : LastError();
             }
             finally
             {
-                Utf8Z.Return(inputBuffer);
+                OpenccFmmsegNative.opencc_utf8_buffer_free(ref output);
+            }
+        }
+
+        private bool ConvertUtf8(
+            string input, int configId, bool punctuation, out OpenccFmmsegNative.Utf8Buffer output)
+        {
+            var inputBuffer = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetByteCount(input));
+            try
+            {
+                var length = Encoding.UTF8.GetBytes(input, 0, input.Length, inputBuffer, 0);
+                return OpenccFmmsegNative.opencc_convert_cfg_utf8(
+                    _openccInstance, inputBuffer, (UIntPtr)length, unchecked((uint)configId), punctuation, out output);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(inputBuffer);
             }
         }
 
@@ -644,6 +494,7 @@ namespace OpenccFmmsegLib
         /// <para>
         /// The implementation uses the explicit input-length native API
         /// (<c>opencc_convert_cfg_mem_len</c>), so the UTF-8 input buffer does not require a trailing NUL byte.
+        /// Output containing embedded NUL bytes fails under this native API.
         /// The size-query protocol performs native conversion once to determine the required output size and
         /// again to write the result; use this method for its buffer contract, not as a performance optimization.
         /// </para>
@@ -764,10 +615,9 @@ namespace OpenccFmmsegLib
         /// includes the trailing NUL byte (<c>'\0'</c>).
         /// </para>
         /// <para>
-        /// The input is encoded once and retained across the native size query and output pass. The
-        /// underlying explicit-length buffer API still performs conversion twice, so this
-        /// method should not be selected as a performance optimization. If caller-owned buffer
-        /// placement is required, use
+        /// The input is encoded once and converted in one native call. Embedded NUL bytes are preserved
+        /// in addition to the appended terminator. Use the array length to locate the final NUL.
+        /// If caller-owned buffer placement is required, use
         /// <see cref="TryConvertCfgToUtf8(string,int,bool,System.Span{byte},out int)"/>.
         /// </para>
         /// </remarks>
@@ -795,53 +645,33 @@ namespace OpenccFmmsegLib
         /// native error returned by <see cref="LastError"/> when available.
         /// </exception>
         /// <exception cref="OverflowException">The native required size exceeds Int32.MaxValue.</exception>
-        public unsafe byte[] ConvertCfgToUtf8Z(string input, int configId, bool punctuation = false)
+        public byte[] ConvertCfgToUtf8Z(string input, int configId, bool punctuation = false)
         {
             ThrowIfDisposed();
 
             if (string.IsNullOrEmpty(input))
                 return new byte[1];
 
-            var inputByteCount = Encoding.UTF8.GetByteCount(input);
-            byte[] inputBuffer = null;
+            var success = ConvertUtf8(input, configId, punctuation, out var output);
             try
             {
-                inputBuffer = ArrayPool<byte>.Shared.Rent(inputByteCount);
-                var written = Encoding.UTF8.GetBytes(input, 0, input.Length, inputBuffer, 0);
-                var required = ConvertCfgUtf8BufferOrThrow(
-                    inputBuffer, written, configId, punctuation, IntPtr.Zero, 0);
-
-                // The native size includes the trailing NUL. Keep the encoded input for the output pass.
-                var buffer = new byte[required];
-                fixed (byte* destination = buffer)
+                if (!success)
                 {
-                    ConvertCfgUtf8BufferOrThrow(
-                        inputBuffer, written, configId, punctuation, (IntPtr)destination, buffer.Length);
+                    var error = LastError();
+                    throw new InvalidOperationException(
+                        string.IsNullOrWhiteSpace(error) ? "OpenccFmmseg conversion failed." : error);
                 }
 
+                var length = ToInt32Checked(output.Length);
+                var buffer = new byte[checked(length + 1)];
+                if (length != 0)
+                    Marshal.Copy(output.Data, buffer, 0, length);
                 return buffer;
             }
             finally
             {
-                if (inputBuffer != null)
-                    ArrayPool<byte>.Shared.Return(inputBuffer);
+                OpenccFmmsegNative.opencc_utf8_buffer_free(ref output);
             }
-        }
-
-        private int ConvertCfgUtf8BufferOrThrow(
-            byte[] input, int inputLength, int configId, bool punctuation, IntPtr destination, int capacity)
-        {
-            if (!OpenccFmmsegNative.opencc_convert_cfg_mem_len(
-                    _openccInstance, input, (UIntPtr)inputLength, configId, punctuation,
-                    destination, (UIntPtr)capacity, out var required))
-            {
-                // Capture the original thread-local error before any further OpenCC call or retry.
-                var error = LastError();
-                throw new InvalidOperationException(
-                    string.IsNullOrWhiteSpace(error) ? "OpenccFmmseg conversion failed." : error);
-            }
-
-            return ToInt32Checked(required);
         }
 
         /// <inheritdoc cref="ConvertCfgToUtf8Z"/>

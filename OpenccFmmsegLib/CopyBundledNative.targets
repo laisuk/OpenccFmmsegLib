@@ -1,0 +1,11 @@
+<Project>
+    <PropertyGroup>
+        <BundledNativeRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</BundledNativeRid>
+        <BundledNativeRid Condition="'$(BundledNativeRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</BundledNativeRid>
+        <BundledNativeRoot Condition="'$(BundledNativeRoot)' == ''">$(MSBuildThisFileDirectory)runtimes</BundledNativeRoot>
+    </PropertyGroup>
+    <ItemGroup>
+        <None Include="$(BundledNativeRoot)/$(BundledNativeRid)/native/*"
+              Link="%(Filename)%(Extension)" CopyToOutputDirectory="Always" />
+    </ItemGroup>
+</Project>
